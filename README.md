@@ -45,6 +45,13 @@ no network, no file reads): play against Ghost, challenge with `!`,
 or run `node main.ts demo` for an automatic match. It is the
 entrypoint the make.fun grader runs (`node /bot/main.ts`).
 
+Every run writes `dossier.json` into the output directory (the
+`MAKEFUN_OUTPUT_DIR` environment variable, default `/output`): title,
+rules, modes, why the game is fun and original, the dictionary, and a
+fixed scripted sample match, so a judge can compare this entry with
+others. The demo and the dossier are deterministic — two runs produce
+byte-identical output.
+
 ## Rules
 
 - Take turns adding **one letter** to the shared fragment.

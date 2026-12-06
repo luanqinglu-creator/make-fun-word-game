@@ -3,7 +3,19 @@
 // Same game as index.html in this repo, ported to the terminal so the
 // make.fun grader can run it with `node main.ts` (node22, no network,
 // read-only copy of the repo). Self-contained: no dependencies, no
-// imports beyond node:readline, no network, no file reads.
+// imports beyond node:readline, node:fs and node:path, no network, no
+// file reads (it only writes one file: dossier.json into the output
+// directory, see below).
+//
+// Deterministic: all randomness comes from a fixed-seed PRNG, so a
+// demo run prints the same match and writes the same dossier.json
+// every time (the grader runs the entry twice and compares output).
+//
+// On every run the program writes dossier.json into the directory
+// named by the MAKEFUN_OUTPUT_DIR environment variable (default
+// /output). The dossier describes the game — title, rules, modes,
+// why it is fun and original, the dictionary, and a fixed scripted
+// sample match — so a judge can compare this entry with others.
 //
 // Rules: two sides share one growing fragment and take turns adding a
 // single letter. Whoever completes a real word (4+ letters) loses the
@@ -20,6 +32,8 @@
 // exits instead of waiting for input forever.
 
 import * as readline from "node:readline";
+import * as fs from "node:fs";
+import * as path from "node:path";
 
 // Built-in dictionary: common English words, 4-9 letters, no network.
 // Identical to the dictionary in index.html (1,778 words).
@@ -243,8 +257,23 @@ function deadLetters(f: string): string[] {
   return out;
 }
 
+// Deterministic PRNG (mulberry32) with a fixed seed. Every random
+// choice in the game goes through this, so demo runs are identical
+// on every run. No Date.now, no Math.random anywhere in this file.
+function createRng(seed: number): () => number {
+  let a = seed >>> 0;
+  return function (): number {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const rng = createRng(0x47484f53); // fixed seed ("GHOS")
+
 function pickLetter(arr: string[]): string {
-  return arr[Math.floor(Math.random() * arr.length)];
+  return arr[Math.floor(rng() * arr.length)];
 }
 
 type Difficulty = "easy" | "normal" | "tricky";
@@ -274,7 +303,7 @@ function aiChoose(f: string, difficulty: Difficulty): { letter: string; bluff: b
   }
   // Tricky only bluffs from a loose position (trapping failed: the
   // opponent still has 3+ safe replies), and only sometimes.
-  if (difficulty === "tricky" && bestReplies >= 3 && Math.random() < 0.1) {
+  if (difficulty === "tricky" && bestReplies >= 3 && rng() < 0.1) {
     const dead = deadLetters(f);
     if (dead.length) return { letter: pickLetter(dead), bluff: true };
   }
@@ -306,13 +335,17 @@ function main(): void {
   console.log("Dictionary: " + WORDS.length + " words. Type q to quit.\n");
 
   if (demoMode) {
-    runDemo();
+    const demo = runDemo();
+    writeDossier(demo);
     return;
   }
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   const ask = (q: string): Promise<string> =>
     new Promise((resolve) => rl.question(q, (a: string) => resolve(a)));
-  void playInteractive(rl, ask).finally(() => rl.close());
+  void playInteractive(rl, ask).finally(() => {
+    rl.close();
+    writeDossier(null);
+  });
 }
 
 async function playInteractive(
@@ -401,7 +434,9 @@ async function playInteractive(
 
 // Non-interactive demo: both sides auto-play so a grader (or a piped
 // run with no terminal) sees a complete match instead of a hang.
-function runDemo(): void {
+// Fully deterministic: every random choice comes from the fixed-seed
+// PRNG, so two runs print the same match.
+function runDemo(): { scoreA: number; scoreB: number; winner: string } {
   console.log("[demo mode: auto-playing a match, Ghost (Normal) vs Ghost (Tricky)]");
   let scoreA = 0;
   let scoreB = 0;
@@ -428,6 +463,271 @@ function runDemo(): void {
     }
   }
   console.log("\nDemo match over: A " + scoreA + " - " + scoreB + " B. Winner: " + (scoreA >= target ? "A" : "B") + ".");
+  return { scoreA, scoreB, winner: scoreA >= target ? "A" : "B" };
+}
+
+// ---------------------------------------------------------------------------
+// Dossier: a fixed description of the game for the judge, written to
+// MAKEFUN_OUTPUT_DIR/dossier.json on every run. Everything here is
+// constant — no timestamps, no random content — so two runs produce
+// byte-identical files.
+// ---------------------------------------------------------------------------
+
+// A fixed scripted sample match: nine rounds, first to 5, played by
+// two sides A and B. The letters are fixed; the outcomes are computed
+// below with the real game rules (isWord / isAlive / challengeWins),
+// so the record is genuine and deterministic.
+interface ScriptStep {
+  player: string;
+  action: string; // a letter, or "!" to challenge
+}
+
+interface ScriptRound {
+  starter: string;
+  steps: ScriptStep[];
+}
+
+const SAMPLE_MATCH_SCRIPT: ScriptRound[] = [
+  {
+    starter: "A",
+    steps: [
+      { player: "A", action: "q" },
+      { player: "B", action: "u" },
+      { player: "A", action: "e" },
+      { player: "B", action: "e" },
+      { player: "A", action: "b" },
+      { player: "B", action: "!" },
+    ],
+  },
+  {
+    starter: "B",
+    steps: [
+      { player: "B", action: "x" },
+      { player: "A", action: "y" },
+      { player: "B", action: "!" },
+    ],
+  },
+  {
+    starter: "A",
+    steps: [
+      { player: "A", action: "g" },
+      { player: "B", action: "h" },
+      { player: "A", action: "o" },
+      { player: "B", action: "s" },
+      { player: "A", action: "t" },
+    ],
+  },
+  {
+    starter: "B",
+    steps: [
+      { player: "B", action: "z" },
+      { player: "A", action: "e" },
+      { player: "B", action: "b" },
+      { player: "A", action: "r" },
+      { player: "B", action: "a" },
+    ],
+  },
+  {
+    starter: "A",
+    steps: [
+      { player: "A", action: "j" },
+      { player: "B", action: "a" },
+      { player: "A", action: "z" },
+      { player: "B", action: "z" },
+    ],
+  },
+  {
+    starter: "B",
+    steps: [
+      { player: "B", action: "q" },
+      { player: "A", action: "u" },
+      { player: "B", action: "i" },
+      { player: "A", action: "c" },
+      { player: "B", action: "k" },
+    ],
+  },
+  {
+    starter: "A",
+    steps: [
+      { player: "A", action: "w" },
+      { player: "B", action: "o" },
+      { player: "A", action: "l" },
+      { player: "B", action: "f" },
+    ],
+  },
+  {
+    starter: "B",
+    steps: [
+      { player: "B", action: "s" },
+      { player: "A", action: "n" },
+      { player: "B", action: "o" },
+      { player: "A", action: "w" },
+    ],
+  },
+  {
+    starter: "A",
+    steps: [
+      { player: "A", action: "f" },
+      { player: "B", action: "i" },
+      { player: "A", action: "r" },
+      { player: "B", action: "e" },
+    ],
+  },
+];
+
+interface SampleMove {
+  player: string;
+  action: string;
+  fragment: string;
+  note: string;
+}
+
+interface SampleRound {
+  round: number;
+  starter: string;
+  moves: SampleMove[];
+  result: string;
+  score: string;
+}
+
+interface SampleMatch {
+  format: string;
+  players: string[];
+  rounds: SampleRound[];
+  winner: string;
+  final_score: string;
+}
+
+// Play the fixed script through the real rules and record what happens.
+function simulateSampleMatch(): SampleMatch {
+  let scoreA = 0;
+  let scoreB = 0;
+  const rounds: SampleRound[] = [];
+  for (let r = 0; r < SAMPLE_MATCH_SCRIPT.length; r++) {
+    const script = SAMPLE_MATCH_SCRIPT[r];
+    const moves: SampleMove[] = [];
+    let fragment = "";
+    let result = "";
+    for (const step of script.steps) {
+      if (step.action === "!") {
+        if (challengeWins(fragment)) {
+          result = step.player + " challenges \"" + fragment + "\" — correct, a dead end. " + step.player + " win the round.";
+          moves.push({ player: step.player, action: "!", fragment, note: "challenge correct: \"" + fragment + "\" cannot become any word" });
+          if (step.player === "A") scoreA++; else scoreB++;
+        } else {
+          result = step.player + " challenges \"" + fragment + "\" — wrong, it can still become a word. " + step.player + " lose the round.";
+          moves.push({ player: step.player, action: "!", fragment, note: "challenge wrong: \"" + fragment + "\" can still become a word" });
+          if (step.player === "A") scoreB++; else scoreA++;
+        }
+        break;
+      }
+      fragment += step.action;
+      if (isWord(fragment)) {
+        result = step.player + " plays " + step.action.toUpperCase() + " and completes \"" + fragment + "\", a real word. " + step.player + " lose the round.";
+        moves.push({ player: step.player, action: step.action, fragment, note: "\"" + fragment + "\" is a real word, so " + step.player + " lose the round" });
+        if (step.player === "A") scoreB++; else scoreA++;
+        break;
+      }
+      if (!isAlive(fragment)) {
+        moves.push({ player: step.player, action: step.action, fragment, note: "fragment is now a dead end — it can be challenged" });
+      } else {
+        moves.push({ player: step.player, action: step.action, fragment, note: "fragment still a live prefix" });
+      }
+    }
+    rounds.push({
+      round: r + 1,
+      starter: script.starter,
+      moves,
+      result,
+      score: scoreA + "-" + scoreB,
+    });
+    if (scoreA >= 5 || scoreB >= 5) break;
+  }
+  return {
+    format: "first to 5 rounds",
+    players: ["A", "B"],
+    rounds,
+    winner: scoreA >= 5 ? "A" : "B",
+    final_score: scoreA + "-" + scoreB,
+  };
+}
+
+interface DemoResult {
+  scoreA: number;
+  scoreB: number;
+  winner: string;
+}
+
+function buildDossier(demo: DemoResult | null): Record<string, unknown> {
+  const dossier: Record<string, unknown> = {
+    title: "GHOST — Don't Finish the Word",
+    tagline: "A word game where finishing a word loses.",
+    description:
+      "GHOST is a word game where two sides share one growing fragment and take turns adding a single letter. " +
+      "Whoever completes a real word (4+ letters) loses the round. The twist: you are not building a word — " +
+      "you are building a word-shaped hole, and trying to make the other player fall into it. Every move is " +
+      "a bet on the dictionary: steer the fragment toward letters with no way out, and bluff a dead end when " +
+      "you dare — but a bluffed fragment can be challenged.",
+    rules: {
+      turn: "Two sides share one growing fragment and take turns adding a single letter.",
+      lose_by_finishing: "Whoever completes a real word (4+ letters) loses the round.",
+      challenge: "Instead of playing a letter, challenge with '!' when you think the fragment can no longer become any word. A correct challenge wins the round; a wrong one loses it.",
+      match: "First to 5 rounds wins the match.",
+    },
+    modes: [
+      { id: "easy", name: "Ghost (Easy)", description: "Plays a random safe letter." },
+      { id: "normal", name: "Ghost (Normal)", description: "Sets traps: picks the safe letter that leaves the opponent the fewest safe replies." },
+      { id: "tricky", name: "Ghost (Tricky)", description: "Sets traps like Normal, and from a loose position sometimes bluffs a dead-end fragment, hoping the opponent will not challenge it." },
+      { id: "two_player", name: "Two players, same keyboard", description: "Pass-and-play with the same rules." },
+    ],
+    how_to_play: [
+      "Run 'node main.ts' and pick a mode, or open index.html in a browser.",
+      "On your turn, type one letter (a-z) to add it to the shared fragment, or type '!' to challenge.",
+      "If the fragment is a dead end (no dictionary word starts with it), a correct challenge wins the round.",
+      "If you complete a real word, you lose the round.",
+      "First to 5 rounds wins the match.",
+    ],
+    why_fun:
+      "Every move is a bet on the dictionary: you must know which letters can still become words and which ones " +
+      "strand the fragment. Steering toward Q, X and Z traps, and daring to bluff a dead end, turns spelling into " +
+      "a mind game — losing by winning (finishing a word) flips the usual word-game goal upside down.",
+    originality:
+      "Most word games reward finishing words; GHOST punishes it. The challenge move adds a bluffing layer rare in " +
+      "word games: a player can deliberately play a dead end and bet the opponent will not spot it. The same game " +
+      "ships as both a browser page (index.html) and a terminal program (main.ts) sharing one dictionary.",
+    dictionary: {
+      words: WORDS.length,
+      word_length: "4-9 letters",
+      note: "Hand-written common English words; identical to the dictionary in the browser version (index.html).",
+    },
+    entrypoint: "main.ts — runs with Node 22, no dependencies, no network, no file reads.",
+    sample_match: simulateSampleMatch(),
+  };
+  if (demo) {
+    dossier.demo_match = {
+      players: "Ghost (Normal) vs Ghost (Tricky)",
+      format: "first to " + target + " rounds",
+      score: demo.scoreA + "-" + demo.scoreB,
+      winner: demo.winner,
+    };
+  }
+  return dossier;
+}
+
+// Write dossier.json into the output directory (MAKEFUN_OUTPUT_DIR,
+// default /output). Deterministic content, mode 0644.
+function writeDossier(demo: DemoResult | null): void {
+  const outDir = process.env.MAKEFUN_OUTPUT_DIR || "/output";
+  try {
+    fs.mkdirSync(outDir, { recursive: true });
+    const file = path.join(outDir, "dossier.json");
+    const text = JSON.stringify(buildDossier(demo), null, 2) + "\n";
+    fs.writeFileSync(file, text, "utf8");
+    fs.chmodSync(file, 0o644);
+    console.log("Dossier written to dossier.json");
+  } catch (e) {
+    console.error("Warning: could not write dossier.json to " + outDir + ": " + String(e));
+  }
 }
 
 main();
