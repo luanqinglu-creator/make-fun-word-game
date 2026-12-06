@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GHOST — Don't Finish the Word</title>
+<style>
+  :root { --bg:#14141f; --panel:#1e1e2e; --ink:#f2f0e9; --dim:#9a97a8; --accent:#ffb454;
+          --good:#7ee2a8; --bad:#ff7a7a; --line:#33334a; --tile:#2a2a40; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font-family: Georgia, 'Times New Roman', serif; }
+  .wrap { max-width:680px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { font-size:44px; margin:8px 0 0; letter-spacing:6px; text-align:center; }
+  .tagline { text-align:center; color:var(--accent); font-style:italic;
+             font-size:18px; margin:4px 0 20px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:14px;
+           padding:18px; margin-bottom:16px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .row + .row { margin-top:10px; }
+  label { color:var(--dim); font-size:14px; }
+  select, button { font-family:inherit; font-size:16px; border-radius:9px;
+                   border:1px solid var(--line); background:var(--tile);
+                   color:var(--ink); padding:9px 14px; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--accent); }
+  button:disabled { opacity:.4; cursor:default; }
+  button.primary { background:var(--accent); color:#241a05; border-color:var(--accent);
+                   font-weight:bold; }
+  button.danger { border-color:var(--bad); color:var(--bad); }
+  .fragment { font-size:52px; letter-spacing:10px; text-align:center; min-height:70px;
+              font-family:'Courier New', monospace; font-weight:bold; word-break:break-all; }
+  .fragment .ghost-letter { color:var(--accent); }
+  .turn { text-align:center; font-size:18px; margin:6px 0 2px; }
+  .turn b { color:var(--accent); }
+  .score { display:flex; justify-content:space-around; text-align:center;
+           border-top:1px solid var(--line); border-bottom:1px solid var(--line);
+           padding:10px 0; margin:12px 0; }
+  .score .n { font-size:30px; font-weight:bold; }
+  .score .who { color:var(--dim); font-size:13px; }
+  .keys { display:grid; grid-template-columns:repeat(7, 1fr); gap:7px; margin-top:12px; }
+  .keys button { padding:12px 0; font-size:18px; font-weight:bold; }
+  .actions { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+  .actions button { flex:1; }
+  #log { list-style:none; margin:14px 0 0; padding:0; font-size:15px;
+         color:var(--dim); max-height:150px; overflow:auto; }
+  #log li { padding:3px 0; border-bottom:1px dashed #2a2a40; }
+  #log li b { color:var(--ink); }
+  #log li .win { color:var(--good); }
+  #log li .lose { color:var(--bad); }
+  .result { text-align:center; font-size:22px; margin:10px 0; min-height:30px; }
+  .result .win { color:var(--good); }
+  .result .lose { color:var(--bad); }
+  h2 { font-size:20px; margin:0 0 8px; }
+  .howto p, .howto li { line-height:1.55; color:#d8d5e0; }
+  .howto ul { padding-left:20px; }
+  .howto code { background:var(--tile); padding:1px 6px; border-radius:5px; }
+  footer { text-align:center; color:var(--dim); font-size:13px; margin-top:8px; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>G H O S T</h1>
+  <p class="tagline">The word game where finishing a word loses.</p>
+
+  <div class="panel" id="setup">
+    <h2>Start a game</h2>
+    <div class="row">
+      <label for="mode">Mode</label>
+      <select id="mode">
+        <option value="cpu">You vs Ghost (computer)</option>
+        <option value="pvp">2 players, same keyboard</option>
+      </select>
+      <label for="difficulty">Ghost skill</label>
+      <select id="difficulty">
+        <option value="easy">Easy — plays at random</option>
+        <option value="normal" selected>Normal — sets traps</option>
+        <option value="tricky">Tricky — traps &amp; bluffs</option>
+      </select>
+    </div>
+    <div class="row">
+      <button class="primary" id="startBtn">Start game</button>
+      <span style="color:var(--dim);font-size:14px;">First to 5 rounds wins the match.</span>
+    </div>
+  </div>
+
+  <div class="panel hidden" id="board">
+    <div class="fragment" id="fragment">&nbsp;</div>
+    <div class="turn" id="turn"></div>
+    <div class="score">
+      <div><div class="n" id="scoreA">0</div><div class="who" id="nameA">You</div></div>
+      <div><div class="n" id="roundNo">1</div><div class="who">Round</div></div>
+      <div><div class="n" id="streak">0</div><div class="who">Win streak</div></div>
+      <div><div class="n" id="scoreB">0</div><div class="who" id="nameB">Ghost</div></div>
+    </div>
+    <div class="result" id="result"></div>
+    <div class="keys" id="keys"></div>
+    <div class="actions">
+      <button class="danger" id="challengeBtn">Challenge! (Enter)</button>
+      <button id="nextBtn" disabled>Next round</button>
+      <button id="newBtn">New game</button>
+    </div>
+    <ul id="log"></ul>
+  </div>
+
+  <div class="panel howto">
+    <h2>How to play</h2>
+    <ul>
+      <li>Take turns adding <b>one letter</b> to the shared fragment. Click a letter or just type it.</li>
+      <li>Whoever <b>completes a real word (4+ letters)</b> loses the round. <code>G H O</code> is safe, but <code>G H O S T</code> is a word — the player who adds the <code>T</code> loses.</li>
+      <li><b>Challenge!</b> If you think the fragment can no longer become any word, challenge instead of playing. Right, and you win the round; wrong, and you lose it.</li>
+      <li>The trick: steer the fragment toward letters with no way out. A fragment ending in <code>Q</code> or <code>X</code> is a trap — but beware: a bluffed dead end can be challenged.</li>
+      <li>First to 5 rounds wins the match. No timer, no accounts, no network.</li>
+    </ul>
+    <p><b>The wordplay:</b> every move is a bet on the dictionary. You are not building a word — you are building a word-shaped hole, and trying to make the other player fall into it.</p>
+  </div>
+
+  <footer id="foot"></footer>
+</div>
+<script>
+"use strict";
+/* ------------------------------------------------------------------
+   GHOST engine — pure functions, no DOM. Kept separate so the game
+   logic can be unit-tested with node (see tests at the end of this file
+   when run outside a browser).
+   ------------------------------------------------------------------ */
+
+// Built-in dictionary: common English words, 4-9 letters, no network.
+const WORDS = [
+"able","about","above","absent","accent","accept","access","account","accuse","achieve",
+"across","action","active","actor","actual","adapt","address","admit","adopt","adult",
+"advice","advise","affair","affect","afraid","after","again","against","agency","agent",
+"agree","ahead","alarm","album","alive","allow","almost","alone","along","aloud",
+"already","also","alter","always","amaze","amount","ancient","anger","angle","angry",
+"animal","announce","annual","another","answer","anxious","apart","apple","apply",
+"appoint","approach","approve","area","argue","arise","armed","around","arrive","arrow",
+"artist","ashamed","asleep","aspect","assume","attack","attempt","attend","aunt","author",
+"autumn","avoid","awake","award","aware","awful",
+"baby","back","badge","bake","balance","ball","band","bank","bare","bark","barn","base",
+"basic","basis","basket","bath","battle","beach","beam","bean","bear","beard","beast",
+"beat","beauty","became","because","become","bedroom","beef","before","begin","behave",
+"behind","being","belief","bell","belong","below","belt","bench","bend","benefit",
+"beside","best","better","between","beyond","bicycle","bill","bird","birth","birthday",
+"bite","black","blade","blame","blank","blast","bleed","bless","blind","block","blood",
+"blow","blue","board","boat","body","boil","bold","bolt","bomb","bond","bone","book",
+"boost","boot","border","born","borrow","boss","both","bottle","bottom","bound","bowl",
+"brain","branch","brave","bread","break","breath","breeze","brick","bridge","brief",
+"bright","bring","broad","broke","bronze","brook","broom","brother","brown","brush",
+"bubble","bucket","budget","build","bullet","bunch","burden","burn","burst","bury",
+"business","busy","butter","button","buyer",
+"cable","cage","cake","call","calm","camera","camp","canal","cancel","cancer","candle",
+"canvas","capital","captain","capture","carbon","card","care","career","careful","carpet",
+"carry","cart","case","cash","cast","castle","catch","cattle","cause","cease","ceiling",
+"celebrate","cell","center","century","certain","chain","chair","chalk","chance","change",
+"channel","chaos","chapter","charge","charity","chart","chase","cheap","check","cheek",
+"cheese","chemical","chest","chicken","chief","child","choice","choose","church","circle",
+"citizen","city","civil","claim","class","clean","clear","clerk","clever","click","client",
+"climate","climb","clock","close","cloth","cloud","club","coach","coal","coast","coat",
+"code","coffee","coin","cold","collect","college","colony","color","column","comb",
+"comedy","comfort","comic","command","comment","common","company","compare","compete",
+"complete","complex","compose","compound","concern","concert","conclude","condition",
+"conduct","confess","confirm","congress","connect","consent","consider",
+"consist","constant","consult","contact","contain","content","contest","context","continue",
+"contract","control","convert","cook","cool","cope","copy","core","corn","corner",
+"correct","cost","cotton","couch","cough","could","count","country","county","couple",
+"courage","course","court","cousin","cover","crack","craft","crash","crazy","cream",
+"create","credit","creek","crew","crime","crisis","critic","crop","cross","crowd",
+"crucial","cruel","crush","cultural","culture","cure","curious","current","curtain",
+"curve","custom","cycle",
+"daily","damage","dance","danger","dare","dark","data","date","daughter","dawn","dead",
+"deal","dear","death","debate","debt","decade","decide","decision","declare","decline",
+"decorate","decrease","deep","deer","defeat","defend","define","degree","delay","deliver",
+"demand","democracy","deny","depart","depend","deposit","depth","deputy","derive","describe",
+"desert","design","desk","despite","detail","detect","develop","device","devil","devote",
+"diagram","dial","dialogue","diamond","diary","diet","differ","difficult","digital","dinner",
+"direct","dirty","discover","discuss","disease","dish","dismiss","display","distance",
+"distinct","divide","doctor","doll","domain","door","dose","double","doubt","down","dozen",
+"draft","drag","drain","drama","draw","dream","dress","drift","drill","drink","drive",
+"drop","drum","duck","dull","dump","during","dust","duty",
+"each","eager","eagle","early","earn","earth","ease","east","easy","echo","edge","edit",
+"educate","effect","effort","eight","either","elbow","elder","elect","elegant","element",
+"elephant","else","email","embark","emerge","emotion","employ","empty","enable","enemy",
+"energy","engage","engine","enjoy","enormous","enough","ensure","enter","entire","entry",
+"envelope","equal","equip","error","escape","essay","essential","estate","estimate","ethics",
+"evening","event","every","evidence","evil","exact","exam","example","exceed","except",
+"exchange","excite","excuse","exercise","exist","exit","expand","expect","expense","expert",
+"explain","explore","export","expose","express","extend","extra",
+"face","fact","factor","fail","fair","faith","fall","false","familiar","family","famous",
+"fancy","farm","fashion","fast","fate","father","fault","favorite","fear","feather",
+"feature","feed","feel","fellow","female","fence","festival","fetch","fever","fiction",
+"field","fierce","fifth","fifty","fight","figure","file","fill","film","final","finance",
+"find","fine","finger","finish","fire","firm","first","fish","fitness","flag","flame",
+"flash","flat","flavor","flee","fleet","flesh","flight","float","flood","floor","flour",
+"flow","fluent","fluid","focus","fold","folk","follow","food","fool","foot","force",
+"foreign","forest","forget","form","formal","former","forth","fortune","forty","forward",
+"found","frame","free","freeze","fresh","friend","front","frost","fruit","fuel","full",
+"fund","funny","further","future",
+"gain","galaxy","gallery","game","garden","garlic","gate","gather","gear","gender",
+"gene","general","genius","gentle","gesture","ghost","giant","gift","girl","give","glad",
+"glass","global","glory","glove","glow","goal","goat","gold","golf","good","govern","grab",
+"grace","grade","grain","grand","grant","grape","graph","grasp","grass","grateful","grave",
+"gray","great","green","greet","grief","grin","grip","grocery","ground","group","grow",
+"growth","guarantee","guard","guess","guest","guide","guilt","guitar",
+"habit","hair","half","hall","hand","handle","hang","happen","happy","harbor","hard",
+"harm","harvest","hate","have","hawk","head","heal","health","hear","heart","heat",
+"heavy","height","hello","helmet","help","hence","herb","here","hero","hidden","high",
+"hill","hint","hire","history","hobby","hold","hole","holiday","hollow","holy","home",
+"honest","honey","honor","hope","horizon","horn","horse","hospital","host","hotel","hour",
+"house","however","huge","human","humor","hundred","hunt","hurry","hurt","husband",
+"icon","idea","ideal","identify","idle","ignore","image","imagine","impact","import",
+"improve","inch","incident","include","income","increase","indeed","index","indicate",
+"indoor","industry","infant","inform","injury","inner","input","insect","inside","insight",
+"insist","inspire","install","instance","instead","insure","intact","intake",
+"integer","intend","intense","interact","interest","internal","internet",
+"interpret","interrupt","interval","interview","into","introduce","invent","invest","invite",
+"involve","iron","island","issue","item","itself",
+"jacket","jazz","jeans","joint","joke","judge","juice","jump","just",
+"keen","keep","kick","kill","kind","king","kiss","kitchen","knee","knife","knock","know",
+"label","labor","lack","ladder","lady","lake","lamp","land","language","large","last",
+"late","laugh","layer","lazy","lead","leaf","learn","least","leather","leave","lemon",
+"lend","length","lesson","letter","level","library","license","life","lift","light","like",
+"likely","limb","limit","line","link","lion","liquid","list","listen","little","live",
+"load","loan","local","lock","lonely","long","look","loose","lose","loss","loud","love",
+"luck","lunch",
+"machine","magazine","magic","mail","main","major","make","male","manage","manner","many",
+"march","mark","market","marry","mass","master","match","mate","math","matter","maybe",
+"mayor","meal","mean","measure","meat","media","meet","member","memory","mental","mention",
+"menu","mess","metal","method","middle","might","mile","milk","mind","mine","minister",
+"minor","minute","mirror","miss","mistake","model","modern","moment","money","month",
+"moon","moral","morning","mother","motion","motor","mount","mouse","mouth","move","movie",
+"much","music","must","mutual",
+"nail","name","narrow","nation","native","nature","near","nearly","neat","necessary","neck",
+"need","needle","neighbor","neither","nerve","nest","network","never","news","next","nice",
+"night","nine","noble","noise","none","noon","normal","north","nose","note","nothing",
+"notice","notion","novel","number","nurse",
+"obey","object","obtain","obvious","occasion","ocean","offer","office","officer","official",
+"often","once","only","open","opera","opinion","oppose","option","orange","order","organ",
+"origin","other","outer","output","outside","over","owner",
+"pace","pack","page","pain","paint","pair","palace","pale","panel","panic","paper","parade",
+"parent","park","part","party","pass","past","path","patient","pattern","pause","peace",
+"peak","pencil","people","pepper","perfect","perform","perhaps","period","person","phone",
+"photo","phrase","pick","picture","piece","pile","pilot","pink","pipe","pitch","place",
+"plain","plan","plane","planet","plant","plate","play","pleasant","please","plenty","plot",
+"plus","pocket","poem","poet","point","police","policy","polite","pond","pool","poor",
+"popular","port","pose","position","possible","post","potato","pound","pour","powder","power",
+"praise","pray","precise","predict","prefer","prepare","present","press","pressure","pretty",
+"prevent","price","pride","priest","prime","print","prior","prison","private","prize",
+"probably","problem","proceed","process","produce","product","profile","profit","program",
+"project","promise","prompt","proof","proper","property","propose","protect","proud","prove",
+"provide","public","pull","pump","pupil","pure","purpose","push",
+"quality","quantity","quarter","queen","question","quick","quiet","quite",
+"race","radio","rail","rain","raise","range","rank","rapid","rare","rate","rather","reach",
+"react","read","ready","real","realm","reason","rebel","recall","receive","recent","recipe",
+"record","reduce","refer","reflect","reform","refuse","regard","region","regret","regular",
+"relate","relax","release","relief","rely","remain","remark","remember","remind","remote",
+"remove","rent","repair","repeat","replace","reply","report","represent","request","rescue",
+"research","reserve","resist","resolve","resort","resource","respect","respond","rest","result",
+"retire","return","reveal","review","reward","rice","rich","ride","right","ring","rise",
+"risk","river","road","roast","rock","role","roll","roof","room","root","rope","rose",
+"rough","round","route","royal","rude","rule","rural","rush",
+"safe","sail","salad","sale","salt","same","sand","save","scale","scan","scar","scene",
+"scheme","school","science","scope","score","scout","scrap","scream","screen","screw","seal",
+"search","season","seat","second","secret","section","secure","seed","seek","seem","select",
+"self","sell","send","senior","sense","sent","separate","series","serious","serve","session",
+"settle","seven","several","severe","shade","shake","shall","shame","shape","share","sharp",
+"sheep","sheet","shelf","shell","shift","shine","ship","shirt","shock","shoe","shoot","shop",
+"shore","short","shot","should","shoulder","shout","show","shower","shut","sick","side","sigh",
+"sight","sign","signal","silence","silk","silly","silver","similar","simple","since","sing",
+"single","sink","sister","site","situation","size","skill","skin","skirt","sleep","slice",
+"slide","slight","slim","slip","slope","slow","small","smart","smell","smile","smoke",
+"smooth","snake","snow","soap","soccer","social","sock","soft","soil","solar","solid","solve",
+"song","soon","sorry","sort","soul","sound","soup","source","south","space","spare","speak",
+"special","speed","spell","spend","sphere","spill","spin","spirit","split","spoil","spoke",
+"sport","spot","spray","spread","spring","square","stable","staff","stage","stair","stand",
+"star","start","state","station","stay","steady","steal","steam","steel","steep","stem","step",
+"stick","still","sting","stir","stock","stomach","stone","stop","store","storm","story","stove",
+"straight","strange","straw","stream","street","stress","stretch","strict","strike","string",
+"strip","stroke","strong","struggle","student","studio","study","stuff","stupid","style",
+"subject","submit","such","sudden","suffer","sugar","suggest","suit","summer","super","supply",
+"support","suppose","sure","surface","surprise","surround","survey","survive","suspect",
+"swallow","swan","swear","sweat","sweep","sweet","swim","swing","switch","symbol","system",
+"table","tackle","tail","take","tale","talent","talk","tall","tank","tape","target","task",
+"taste","teach","team","tear","technical","tell","temper","temple","tend","tennis","tent",
+"term","terrible","test","text","than","thank","that","their","them","then","theory","there",
+"these","they","thick","thief","thin","thing","think","third","this","those","though",
+"thought","thousand","threat","three","throat","through","throw","thumb","thus","ticket",
+"tide","tiger","tight","till","time","tiny","tired","title","toast","today","together",
+"toilet","token","told","tomato","tomorrow","tone","tongue","tonight","tool","tooth","topic",
+"total","touch","tough","tour","toward","tower","town","trace","track","trade","traffic",
+"trail","train","trait","transfer","trap","travel","tray","treat","tree","trend","trial",
+"tribe","trick","trip","troop","trouble","truck","true","trust","truth","tube","tune","turn",
+"twelve","twenty","twice","twin","type","typical",
+"ugly","ultimate","unable","uncle","under","unfair","unfold","unhappy","uniform","union",
+"unique","unit","united","universe","unknown","unless","unlike","until","upon","upper",
+"upset","urban","urge","useful","usual",
+"vacation","vague","valid","valley","value","various","vast","vegetable","vehicle","vendor",
+"venture","verb","verify","version","very","vessel","veteran","victim","victory","video",
+"view","village","visit","visual","vital","voice","volume","vote",
+"wage","wait","wake","walk","wall","want","warm","warn","wash","waste","watch","water",
+"wave","weak","wealth","weapon","wear","weather","wedding","week","weigh","weight","weird",
+"welcome","well","west","wheel","when","where","which","while","whip","whisper","white",
+"whole","wide","wife","wild","will","wind","window","wine","wing","winner","winter","wipe",
+"wire","wise","wish","within","without","witness","wolf","woman","wonder","wood","wool",
+"word","work","world","worry","worth","would","wound","wrap","wrist","write","wrong",
+"xenon",
+"yard","year","yell","yellow","yield","young","youth",
+"zebra","zero","zigzag","zone","zoom"
+];
+
+const WORD_SET = new Set(WORDS);
+const PREFIX_SET = new Set();
+for (const w of WORDS) for (let i = 1; i <= w.length; i++) PREFIX_SET.add(w.slice(0, i));
+
+/* A fragment is a completed word when it is in the dictionary and at
+   least 4 letters long (the dictionary itself holds only 4-9 letter
+   words, so the length check is the rule, not a data accident). */
+function isWord(f) { return f.length >= 4 && WORD_SET.has(f); }
+/* A fragment is alive when some dictionary word starts with it.
+   The empty fragment is alive: every word starts with it. */
+function isAlive(f) { return f === "" || PREFIX_SET.has(f); }
+/* Letters you may play without losing at once and without handing the
+   other player a free challenge: the new fragment must still be a
+   live prefix, and must not itself be a finished word. */
+function safeLetters(f) {
+  const out = [];
+  for (let c = 97; c <= 122; c++) {
+    const g = f + String.fromCharCode(c);
+    if (PREFIX_SET.has(g) && !isWord(g)) out.push(String.fromCharCode(c));
+  }
+  return out;
+}
+/* Letters that kill the fragment: no dictionary word starts with it. */
+function deadLetters(f) {
+  const out = [];
+  for (let c = 97; c <= 122; c++) {
+    const g = f + String.fromCharCode(c);
+    if (!PREFIX_SET.has(g)) out.push(String.fromCharCode(c));
+  }
+  return out;
+}
+function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+/* Ghost's move. Returns {letter, bluff}. It never plays a letter that
+   completes a word while a safe letter exists. */
+function aiChoose(f, difficulty) {
+  const safe = safeLetters(f);
+  if (safe.length === 0) {
+    // Doomed either way: bluff with a dead end and hope the human
+    // does not challenge — better than completing a word and losing now.
+    const dead = deadLetters(f);
+    if (dead.length) return { letter: pick(dead), bluff: true };
+    return { letter: "a", bluff: false }; // no move left at all: lose
+  }
+  if (difficulty === "easy") return { letter: pick(safe), bluff: false };
+  // Normal / Tricky: trap the opponent — pick the safe letter that
+  // leaves them the fewest safe replies.
+  let best = safe[0], bestReplies = Infinity;
+  for (const l of safe) {
+    const replies = safeLetters(f + l).length;
+    if (replies < bestReplies) { bestReplies = replies; best = l; }
+  }
+  // Tricky only bluffs from a loose position (trapping failed: the
+  // opponent still has 3+ safe replies). A bluff against an attentive
+  // player is punished at once, so it stays rare — a gamble, not a habit.
+  if (difficulty === "tricky" && bestReplies >= 3 && Math.random() < 0.10) {
+    const dead = deadLetters(f);
+    if (dead.length) return { letter: pick(dead), bluff: true };
+  }
+  return { letter: best, bluff: false };
+}
+
+/* A challenge wins exactly when the fragment cannot become any word. */
+function challengeWins(f) { return !isAlive(f); }
+
+/* ------------------------------------------------------------------
+   Game state + UI (browser only; guarded so node can load the engine).
+   ------------------------------------------------------------------ */
+const state = {
+  started: false, mode: "cpu", difficulty: "normal",
+  turn: "you", fragment: "", round: 1, target: 5,
+  score: { you: 0, ghost: 0, p1: 0, p2: 0 },
+  streak: 0, bestStreak: 0, over: false, roundOver: false,
+  starter: "you"
+};
+const $ = (id) => document.getElementById(id);
+const isBrowser = (typeof document !== "undefined");
+
+function names() {
+  return state.mode === "cpu"
+    ? { a: "You", b: "Ghost" }
+    : { a: "Player 1", b: "Player 2" };
+}
+function turnName() {
+  if (state.mode === "cpu") return state.turn === "you" ? "You" : "Ghost";
+  return state.turn === "p1" ? "Player 1" : "Player 2";
+}
+function log(msg, cls) {
+  if (!isBrowser) return;
+  const li = document.createElement("li");
+  if (cls) li.className = cls;
+  li.innerHTML = msg;
+  $("log").prepend(li);
+}
+function render() {
+  if (!isBrowser) return;
+  const n = names();
+  $("nameA").textContent = n.a;
+  $("nameB").textContent = n.b;
+  $("scoreA").textContent = state.mode === "cpu" ? state.score.you : state.score.p1;
+  $("scoreB").textContent = state.mode === "cpu" ? state.score.ghost : state.score.p2;
+  $("roundNo").textContent = state.round;
+  $("streak").textContent = state.streak;
+  $("fragment").innerHTML = state.fragment
+    ? state.fragment.toUpperCase().split("").map((c) => '<span class="ghost-letter">' + c + "</span>").join("")
+    : "&nbsp;";
+  $("turn").innerHTML = state.over
+    ? "Match over."
+    : state.roundOver
+      ? "Round over."
+      : "<b>" + turnName() + "</b> to play — add a letter, or challenge.";
+  const humanTurn = !state.over && !state.roundOver &&
+    (state.mode === "pvp" || state.turn === "you");
+  document.querySelectorAll("#keys button").forEach((b) => { b.disabled = !humanTurn; });
+  $("challengeBtn").disabled = !humanTurn || state.fragment.length === 0;
+  $("nextBtn").disabled = !state.roundOver || state.over;
+}
+function otherSide(t) {
+  if (state.mode === "cpu") return t === "you" ? "ghost" : "you";
+  return t === "p1" ? "p2" : "p1";
+}
+function endRound(loser, reason) {
+  state.roundOver = true;
+  const winner = otherSide(loser);
+  const loserName = state.mode === "cpu"
+    ? (loser === "you" ? "You" : "Ghost")
+    : (loser === "p1" ? "Player 1" : "Player 2");
+  const winnerName = state.mode === "cpu"
+    ? (winner === "you" ? "You" : "Ghost")
+    : (winner === "p1" ? "Player 1" : "Player 2");
+  state.score[winner === "you" || winner === "p1" ? (state.mode === "cpu" ? "you" : "p1") : (state.mode === "cpu" ? "ghost" : "p2")]++;
+  if (state.mode === "cpu") {
+    if (winner === "you") { state.streak++; state.bestStreak = Math.max(state.bestStreak, state.streak); }
+    else state.streak = 0;
+  }
+  const sc = state.mode === "cpu" ? state.score.you : state.score.p1;
+  const scB = state.mode === "cpu" ? state.score.ghost : state.score.p2;
+  if (isBrowser) {
+    $("result").innerHTML = '<span class="' + (winner === "you" || winner === "p1" ? "win" : "lose") + '">' +
+      winnerName + " take the round. " + reason + "</span>";
+  }
+  log("<b>" + winnerName + "</b> win the round — " + reason +
+    " <span class='win'>(" + sc + "–" + scB + ")</span>");
+  if (sc >= state.target || scB >= state.target) {
+    state.over = true;
+    const champ = sc >= state.target ? winnerName : (scB >= state.target
+      ? (state.mode === "cpu" ? "Ghost" : "Player 2") : winnerName);
+    if (isBrowser) {
+      $("result").innerHTML = '<span class="win">🏆 ' + champ + " win the match " +
+        sc + "–" + scB + "!</span>" + (state.mode === "cpu" && champ === "You"
+          ? " Best streak: " + state.bestStreak + "." : "");
+    }
+    log("🏆 <b>" + champ + "</b> win the match " + sc + "–" + scB + "!", "win");
+  }
+  render();
+}
+function playLetter(letter) {
+  if (!state.started || state.over || state.roundOver) return;
+  if (state.mode === "cpu" && state.turn !== "you") return;
+  letter = letter.toLowerCase();
+  if (!/^[a-z]$/.test(letter)) return;
+  const mover = state.turn;
+  const moverName = turnName();
+  state.fragment += letter;
+  if (isWord(state.fragment)) {
+    log("<b>" + moverName + "</b> played <b>" + letter.toUpperCase() + "</b> — " +
+      "<b>" + state.fragment.toUpperCase() + "</b> is a word!", "lose");
+    render();
+    endRound(mover, moverName + " finished the word " + state.fragment.toUpperCase() + ".");
+    return;
+  }
+  log("<b>" + moverName + "</b> played <b>" + letter.toUpperCase() + "</b> → " +
+    state.fragment.toUpperCase());
+  state.turn = otherSide(state.turn);
+  render();
+  if (state.mode === "cpu" && state.turn === "ghost") {
+    setTimeout(ghostMove, 650);
+  }
+}
+function ghostMove() {
+  if (!state.started || state.over || state.roundOver) return;
+  if (!isAlive(state.fragment)) {
+    // The human left a dead end: Ghost challenges and wins the round.
+    log("<b>Ghost</b> challenges — <b>" + state.fragment.toUpperCase() +
+      "</b> cannot become any word!", "win");
+    render();
+    endRound("you", "Ghost caught a dead end.");
+    return;
+  }
+  const move = aiChoose(state.fragment, state.difficulty);
+  state.fragment += move.letter;
+  if (isWord(state.fragment)) {
+    log("<b>Ghost</b> played <b>" + move.letter.toUpperCase() + "</b> — " +
+      "<b>" + state.fragment.toUpperCase() + "</b> is a word!", "win");
+    render();
+    endRound("ghost", "Ghost finished the word " + state.fragment.toUpperCase() + ".");
+    return;
+  }
+  log("<b>Ghost</b> played <b>" + move.letter.toUpperCase() + "</b> → " +
+    state.fragment.toUpperCase());
+  state.turn = "you";
+  render();
+}
+function doChallenge() {
+  if (!state.started || state.over || state.roundOver) return;
+  if (state.mode === "cpu" && state.turn !== "you") return;
+  if (state.fragment.length === 0) return;
+  const challenger = state.turn;
+  const challengerName = turnName();
+  if (challengeWins(state.fragment)) {
+    log("<b>" + challengerName + "</b> challenged — <b>" + state.fragment.toUpperCase() +
+      "</b> is a dead end. Challenge stands!", "win");
+    render();
+    endRound(otherSide(challenger),
+      challengerName + " proved " + state.fragment.toUpperCase() + " leads nowhere.");
+  } else {
+    log("<b>" + challengerName + "</b> challenged — but <b>" + state.fragment.toUpperCase() +
+      "</b> can still become a word. Challenge fails!", "lose");
+    render();
+    endRound(challenger,
+      challengerName + " challenged a live fragment.");
+  }
+}
+function nextRound() {
+  if (!state.roundOver || state.over) return;
+  state.fragment = "";
+  state.round++;
+  state.roundOver = false;
+  state.starter = otherSide(state.starter);
+  state.turn = state.mode === "cpu" ? (state.starter === "you" ? "you" : "ghost") : state.starter;
+  if (isBrowser) $("result").textContent = "";
+  log("— Round " + state.round + " — " + turnName() + " start" + (state.turn === "you" || state.turn === "p1" ? "s" : "s") + ".");
+  render();
+  if (state.mode === "cpu" && state.turn === "ghost") setTimeout(ghostMove, 650);
+}
+function startGame() {
+  state.mode = $("mode").value;
+  state.difficulty = $("difficulty").value;
+  state.started = true;
+  state.over = false;
+  state.roundOver = false;
+  state.round = 1;
+  state.fragment = "";
+  state.streak = 0;
+  state.bestStreak = 0;
+  state.score = { you: 0, ghost: 0, p1: 0, p2: 0 };
+  state.starter = "you";
+  state.turn = state.mode === "cpu" ? "you" : "p1";
+  $("setup").classList.add("hidden");
+  $("board").classList.remove("hidden");
+  $("log").innerHTML = "";
+  $("result").textContent = "";
+  log("Game on — first to " + state.target + " rounds wins. " + turnName() + " starts.");
+  render();
+  if (state.mode === "cpu" && state.turn === "ghost") setTimeout(ghostMove, 650);
+}
+if (isBrowser) {
+  const keys = $("keys");
+  for (let c = 97; c <= 122; c++) {
+    const b = document.createElement("button");
+    b.textContent = String.fromCharCode(c).toUpperCase();
+    b.addEventListener("click", () => playLetter(b.textContent));
+    keys.appendChild(b);
+  }
+  $("startBtn").addEventListener("click", startGame);
+  $("challengeBtn").addEventListener("click", doChallenge);
+  $("nextBtn").addEventListener("click", nextRound);
+  $("newBtn").addEventListener("click", () => {
+    $("board").classList.add("hidden");
+    $("setup").classList.remove("hidden");
+    state.started = false;
+  });
+  document.addEventListener("keydown", (e) => {
+    if (!state.started || state.over || state.roundOver) return;
+    if (e.key === "Enter") { doChallenge(); return; }
+    if (/^[a-zA-Z]$/.test(e.key)) playLetter(e.key);
+  });
+  $("foot").textContent = "Dictionary: " + WORDS.length +
+    " common English words (4–9 letters), built in. No network, no install — open index.html and play.";
+}
+/* Node test hook: `node -e` can require the engine out of this file. */
+if (typeof module !== "undefined") {
+  module.exports = { WORDS, WORD_SET, PREFIX_SET, isWord, isAlive, safeLetters, deadLetters, aiChoose, challengeWins };
+}
+</script>
+</body>
+</html>
