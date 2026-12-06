@@ -31,12 +31,19 @@ end when you dare — but a bluffed fragment can be challenged.
 
 ```sh
 open index.html        # or double-click it — no install, no server, no network
+node main.ts           # terminal version — same game, same dictionary
+node main.ts demo      # watch two Ghosts play a match by themselves
 ```
 
 One self-contained file (`index.html`, 33 KB): the game, the styling
 and a built-in dictionary of 1,778 common English words (4–9 letters).
 Works offline in any modern browser. Keyboard works too: type a
 letter to play it, press Enter to challenge.
+
+`main.ts` is the same game for the terminal (Node 22, no dependencies,
+no network, no file reads): play against Ghost, challenge with `!`,
+or run `node main.ts demo` for an automatic match. It is the
+entrypoint the make.fun grader runs (`node /bot/main.ts`).
 
 ## Rules
 
@@ -78,17 +85,20 @@ logic; the page itself is static HTML with no external references):
 - `index.html`: well-formed markup, valid JavaScript (`node --check`),
   zero external URLs — fully self-contained and offline.
 
-## Status: NOT submitted
+## Status: NOT submitted yet
 
 This entry has **not** been registered or submitted to make.fun, and no
-money has been spent. Before submitting, the owner still needs to:
+money has been spent. The public GitHub repository is ready
+([luanqinglu-creator/make-fun-word-game](https://github.com/luanqinglu-creator/make-fun-word-game))
+with `index.html` and the terminal entrypoint `main.ts` at its root.
+Before submitting, the owner still needs to:
 
-1. Create a public GitHub repository (owned by their own GitHub account)
-   under an OSI-approved license, with `index.html` at its root.
-2. Upload the AI coding-agent session transcripts with the submission
-   (the bounty requires the transcript bundle).
-3. Confirm the entry in make.fun before the deadline; the last submission
-   before the deadline is the final entry.
+1. Upload the AI coding-agent session transcripts with the submission
+   (the bounty requires the transcript bundle, built from the real
+   session records with the make.fun kit).
+2. Confirm the entry in make.fun before the deadline; the last submission
+   before the deadline is the final entry. Confirming needs the owner's
+   own wallet signature in their own browser.
 
 The owner's Solana payout address is on record with the owner and is
 **not** embedded in this repository or in `index.html`.
